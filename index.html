@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATC 战术空管雷达 </title>
+  <script src="./lib/echarts.min.js"></script>
+  <style>
+    :root {
+      --bg-main: #f4f7f9;
+      --bg-card: #ffffff;
+      --border-light: #e2e8f0;
+      --text-main: #1e293b;
+      --text-sub: #64748b;
+      --accent: #3b82f6;
+      
+      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+      --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.025);
+      
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      background-color: var(--bg-main);
+      background-image: 
+        radial-gradient(circle at 10% 10%, rgba(59, 130, 246, 0.05) 0%, transparent 40%),
+        radial-gradient(circle at 90% 20%, rgba(168, 85, 247, 0.05) 0%, transparent 40%),
+        radial-gradient(circle at 50% 90%, rgba(244, 63, 94, 0.03) 0%, transparent 50%);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-light); padding: 12px 28px;
+      z-index: 10; box-shadow: var(--shadow-sm);
+    }
+    .title-area h1 { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.5px; color: var(--text-main); }
+    .title-area p { font-size: 0.75rem; color: var(--text-sub); font-family: var(--font-mono); margin-top: 2px; }
+    
+    .controls { display: flex; gap: 12px; align-items: center; }
+    
+    .ctrl-box {
+      display: flex; align-items: center; background: var(--bg-card);
+      border: 1px solid var(--border-light); border-radius: 8px; padding: 6px 12px;
+      box-shadow: var(--shadow-sm); transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .ctrl-box:hover { transform: translateY(-1px) scale(1.02); box-shadow: var(--shadow-md); border-color: #cbd5e1; }
+    .ctrl-box label { font-size: 0.75rem; font-weight: 600; color: var(--text-sub); margin-right: 8px; text-transform: uppercase; letter-spacing: 0.5px;}
+    select { background: transparent; border: none; color: var(--text-main); font-weight: 600; outline: none; font-family: var(--font-mono); font-size: 0.85rem; cursor: pointer; }
+
+    .filter-group { display: flex; gap: 4px; background: #e2e8f0; border-radius: 8px; padding: 4px; }
+    .filter-btn {
+      background: transparent; border: none; color: var(--text-sub);
+      padding: 6px 14px; font-size: 0.75rem; font-weight: 700; font-family: var(--font-sans);
+      cursor: pointer; border-radius: 6px; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .filter-btn:hover { color: var(--text-main); background: rgba(255,255,255,0.5); transform: scale(1.05); }
+    .filter-btn.active { background: var(--bg-card); color: var(--accent); box-shadow: var(--shadow-sm); transform: scale(1.02); }
+
+    /* 搜索框 */
+    .search-box {
+      display: flex; align-items: center; background: var(--bg-card);
+      border: 1px solid var(--border-light); border-radius: 8px; padding: 6px 12px;
+      box-shadow: var(--shadow-sm); transition: all 0.2s;
+    }
+    .search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2); }
+    .search-box input { border: none; outline: none; font-family: var(--font-mono); font-size: 0.85rem; width: 110px; color: var(--text-main); background: transparent; }
+    .search-box input::placeholder { color: #94a3b8; font-family: var(--font-sans); }
+
+    .status-box {
+      display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 0.8rem; font-weight: 600;
+      color: #10b981; padding: 6px 14px; border: 1px solid #d1fae5;
+      border-radius: 20px; background: #ecfdf5; box-shadow: var(--shadow-sm);
+    }
+    .status-box.paused { color: #d97706; border-color: #fde68a; background: #fffbeb; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(0.8); } }
+
+    .btn {
+      background: var(--text-main); color: #fff; border: none;
+      padding: 8px 16px; border-radius: 8px; font-family: var(--font-sans); font-weight: 600; font-size: 0.8rem;
+      cursor: pointer; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: var(--shadow-sm);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: #0f172a; transform: translateY(-2px) scale(1.02); box-shadow: var(--shadow-md); }
+    .btn:active { transform: translateY(0) scale(0.98); }
+    .btn.outline { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-light); }
+    .btn.outline:hover { background: var(--bg-main); color: var(--accent); border-color: var(--accent); }
+
+    .main-layout { display: grid; grid-template-columns: 1fr 380px; gap: 24px; padding: 24px; flex: 1; min-height: 0; }
+
+    .panel {
+      background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 16px;
+      position: relative; overflow: hidden; box-shadow: var(--shadow-lg);
+      display: flex; flex-direction: column; transition: box-shadow 0.3s ease;
+    }
+    .panel:hover { box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02); }
+
+    #chart { flex: 1; width: 100%; min-height: 500px; z-index: 2; }
+    .radar-glow {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 70%; height: 70%; border-radius: 50%;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.05) 0%, transparent 60%);
+      pointer-events: none; z-index: 1;
+    }
+    .legend-bar {
+      display: flex; justify-content: center; gap: 32px; padding: 16px;
+      border-top: 1px solid var(--border-light); background: var(--bg-main); z-index: 2;
+    }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 0.8rem; font-weight: 600; color: var(--text-sub); }
+    .legend-dot { width: 12px; height: 12px; border-radius: 4px; box-shadow: var(--shadow-sm); }
+
+    .sidebar { display: flex; flex-direction: column; gap: 24px; overflow-y: auto; padding-right: 4px; }
+    .sidebar::-webkit-scrollbar { width: 6px; }
+    .sidebar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 20px; }
+    .stat-item { 
+      background: var(--bg-card); border: 1px solid var(--border-light); 
+      padding: 16px; border-radius: 12px; box-shadow: var(--shadow-sm);
+      display: flex; flex-direction: column; gap: 6px; transition: all 0.2s;
+    }
+    .stat-item:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: #cbd5e1; }
+    .stat-label { font-size: 0.7rem; font-weight: 700; color: var(--text-sub); letter-spacing: 0.5px; }
+    .stat-val { font-size: 1.8rem; color: var(--text-main); font-family: var(--font-mono); font-weight: 700; line-height: 1; }
+    .stat-val span { font-size: 0.9rem; color: var(--text-sub); font-weight: 500; }
+
+    .section-title { font-size: 0.85rem; font-weight: 800; color: var(--text-main); padding: 16px 20px; border-bottom: 1px solid var(--border-light); display: flex; align-items: center; justify-content: space-between; }
+    #miniChart { height: 120px; width: 100%; padding: 10px; }
+
+    .detail-body { padding: 20px; flex: 1; overflow-y: auto; }
+    .detail-empty { color: var(--text-sub); font-size: 0.85rem; text-align: center; margin-top: 20px; line-height: 1.8; font-weight: 500; }
+    .data-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--border-light); }
+    .data-row .k { color: var(--text-sub); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.5px; }
+    .data-row .v { color: var(--text-main); font-family: var(--font-mono); font-size: 0.95rem; font-weight: 600; }
+    .data-row .v.highlight { color: var(--accent); font-size: 1.2rem; font-weight: 800; }
+
+    .scan-sector {
+      position: absolute; top: 50%; left: 50%; width: 70%; height: 70%;
+      border-radius: 50%; transform: translate(-50%, -50%);
+      background: conic-gradient(from 0deg, transparent 75%, rgba(59, 130, 246, 0.1) 95%, transparent 100%);
+      animation: radar-spin 4s linear infinite; pointer-events: none; z-index: 1;
+    }
+    @keyframes radar-spin { 100% { transform: translate(-50%, -50%) rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="title-area">
+    <h1>✈️ ATC Holographic Radar</h1>
+    <p>ANGLE=AZIMUTH | RADIUS=DIST | COLOR=ALT | SIZE=VEL</p>
+  </div>
+  
+  <div class="controls">
+    <div class="filter-group" id="altFilter">
+      <button class="filter-btn active" data-alt="all">全部</button>
+      <button class="filter-btn" data-alt="low">低空</button>
+      <button class="filter-btn" data-alt="mid">中空</button>
+      <button class="filter-btn" data-alt="high">高空</button>
+    </div>
+
+    <!-- 搜索框 -->
+    <div class="search-box">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      <input type="text" id="searchInput" placeholder="搜索呼号..." />
+    </div>
+
+    <div class="ctrl-box">
+      <label>BASE</label>
+      <select id="centerSelect">
+        <option value="ZBAA">ZBAA (PEK)</option>
+        <option value="ZSPD">ZSPD (PVG)</option>
+        <option value="ZGGG">ZGGG (CAN)</option>
+      </select>
+    </div>
+
+    <!-- 扩展了超大范围 -->
+    <div class="ctrl-box">
+      <label>RANGE</label>
+      <select id="radiusSelect">
+        <option value="50">50 KM</option>
+        <option value="100">100 KM</option>
+        <option value="200" selected>200 KM</option>
+        <option value="300">300 KM</option>
+        <option value="500">500 KM</option>
+        <option value="1000">1000 KM</option>
+      </select>
+    </div>
+
+    <div class="status-box" id="statusBox">
+      <div class="dot"></div>
+      <span id="statusText">在线运行</span>
+    </div>
+
+    <!-- 导出数据 -->
+    <button class="btn outline" id="exportBtn">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+      导出
+    </button>
+
+    <button class="btn" id="pauseBtn">暂停追踪</button>
+  </div>
+</header>
+
+<div class="main-layout">
+  <div class="panel radar-container">
+    <div class="radar-glow"></div>
+    <div class="scan-sector"></div>
+    <div id="chart"></div>
+    <div class="legend-bar">
+      <div class="legend-item"><div class="legend-dot" style="background:#3b82f6;"></div>低空 &lt; 3000m</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f59e0b;"></div>中空 3000-8000m</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f43f5e;"></div>高空 &gt; 8000m</div>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="panel">
+      <div class="stats-grid">
+        <div class="stat-item">
+          <div class="stat-label">追踪目标数</div>
+          <div class="stat-val" id="statCount">0 <span>架</span></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">最高巡航高度</div>
+          <div class="stat-val" id="statMaxAlt">0 <span>m</span></div>
+        </div>
+      </div>
+      
+      <div class="section-title">
+        高度分布
+        <span style="font-size:0.7rem; font-weight:normal; color:var(--text-sub);">点击柱形可快速过滤</span>
+      </div>
+      <div id="miniChart"></div>
+    </div>
+
+    <div class="panel" style="flex:1;">
+      <div class="section-title">目标数据面板</div>
+      <div class="detail-body">
+        <div id="emptyHint" class="detail-empty">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:12px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+          <br>请在左侧雷达中点击任意飞机<br>或使用顶部搜索框查找
+        </div>
+        <div id="detailPanel" style="display:none;">
+          <div class="data-row"><span class="k">呼号 CALLSIGN</span><span class="v highlight" id="d-call"></span></div>
+          <div class="data-row"><span class="k">国家 COUNTRY</span><span class="v" id="d-country"></span></div>
+          <div class="data-row"><span class="k">高度 ALTITUDE</span><span class="v" id="d-alt"></span></div>
+          <div class="data-row"><span class="k">速度 VELOCITY</span><span class="v" id="d-vel"></span></div>
+          <div class="data-row"><span class="k">航向 HEADING</span><span class="v" id="d-head"></span></div>
+          <div class="data-row"><span class="k">方位 AZIMUTH</span><span class="v" id="d-azi"></span></div>
+          <div class="data-row"><span class="k">距离 DISTANCE</span><span class="v" id="d-dist"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { createRadarChart } from './src/RadarChart.js';
+
+const CENTERS = {
+  ZBAA: { lat: 40.0799, lon: 116.6031, name: '北京首都' },
+  ZSPD: { lat: 31.1443, lon: 121.8083, name: '上海浦东' },
+  ZGGG: { lat: 23.3924, lon: 113.2988, name: '广州白云' }
+};
+
+let rawData = []; let filteredData = []; let currentAltFilter = 'all';
+let paused = false; let currentCenter = 'ZBAA'; let radarApi = null; let timer = null; let selectedPlaneIdx = -1;
+let currentMaxRadius = 200;
+
+// 动态根据最大范围生成模拟数据
+function generateMockFlights(maxR) {
+  // 范围越大，飞机越多（防止太空旷）
+  const count = Math.floor(maxR / 10) + 10; 
+  const flights = []; 
+  const countries = ['China', 'USA', 'Germany', 'Japan', 'Singapore', 'UAE', 'UK', 'France'];
+  const prefixes = ['CCA', 'CSN', 'CES', 'UAL', 'DLH', 'JAL', 'SIA'];
+  
+  for (let i = 0; i < count; i++) {
+    flights.push({
+      azimuth: Math.random() * 360, 
+      distance: (maxR * 0.1) + Math.random() * (maxR * 0.9), // 在 10% - 100% 范围内
+      altitude: 500 + Math.random() * 11500, 
+      velocity: 100 + Math.random() * 200,
+      heading: Math.random() * 360, 
+      callsign: `${prefixes[Math.floor(Math.random() * prefixes.length)]}${100 + Math.floor(Math.random() * 900)}`,
+      country: countries[Math.floor(Math.random() * countries.length)]
+    });
+  }
+  return flights;
+}
+
+function applyFilter(filterType = currentAltFilter) {
+  currentAltFilter = filterType;
+  if (currentAltFilter === 'all') {
+    filteredData = [...rawData];
+  } else {
+    filteredData = rawData.filter(d => {
+      if (currentAltFilter === 'low') return d.altitude < 3000;
+      if (currentAltFilter === 'mid') return d.altitude >= 3000 && d.altitude < 8000;
+      if (currentAltFilter === 'high') return d.altitude >= 8000;
+      return true;
+    });
+  }
+  
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.alt === currentAltFilter);
+  });
+
+  if (selectedPlaneIdx !== -1 && !filteredData.includes(rawData[selectedPlaneIdx])) {
+    clearSelection();
+  }
+  radarApi.update(filteredData); updateStats(filteredData); updateMiniChart(filteredData);
+}
+
+function clearSelection() {
+  selectedPlaneIdx = -1; 
+  radarApi.setSelected(-1);
+  document.getElementById('emptyHint').style.display = 'block'; 
+  document.getElementById('detailPanel').style.display = 'none';
+}
+
+function updateStats(data) {
+  document.getElementById('statCount').innerHTML = `${data.length.toString().padStart(2, '0')} <span>架</span>`;
+  const maxAlt = data.length ? Math.max(...data.map(d => d.altitude || 0)) : 0;
+  document.getElementById('statMaxAlt').innerHTML = `${Math.round(maxAlt)} <span>m</span>`;
+}
+
+let miniChartInst = echarts.init(document.getElementById('miniChart'));
+function updateMiniChart(data) {
+  let low = 0, mid = 0, high = 0;
+  data.forEach(d => { if (d.altitude < 3000) low++; else if (d.altitude < 8000) mid++; else high++; });
+  
+  miniChartInst.setOption({
+    grid: { top: 20, bottom: 20, left: 30, right: 10 },
+    xAxis: { 
+      type: 'category', 
+      data: [{value:'低空'},{value:'中空'},{value:'高空'}], 
+      axisLine: { show: false }, axisTick: { show: false }, 
+      axisLabel: { color: '#64748b', fontSize: 11, fontWeight: 600, fontFamily: 'sans-serif', margin: 12 } 
+    },
+    yAxis: { type: 'value', splitLine: { show: false }, axisLabel: { show: false } },
+    series: [{
+      type: 'bar', barWidth: '36%',
+      data: [
+        { value: low, itemStyle: { borderRadius: [6,6,0,0], color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{offset: 0, color: '#60a5fa'}, {offset: 1, color: '#3b82f6'}]) } },
+        { value: mid, itemStyle: { borderRadius: [6,6,0,0], color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{offset: 0, color: '#fbbf24'}, {offset: 1, color: '#f59e0b'}]) } },
+        { value: high, itemStyle: { borderRadius: [6,6,0,0], color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{offset: 0, color: '#fb7185'}, {offset: 1, color: '#f43f5e'}]) } }
+      ],
+      label: { show: true, position: 'top', color: '#1e293b', fontSize: 12, fontWeight: 'bold', fontFamily: 'monospace' },
+      emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,0.2)' } },
+      cursor: 'pointer'
+    }]
+  });
+}
+
+miniChartInst.on('click', function (params) {
+  const map = { 0: 'low', 1: 'mid', 2: 'high' };
+  applyFilter(map[params.dataIndex]);
+});
+
+function loadData() {
+  if (paused) return;
+  setTimeout(() => {
+    let newData = [];
+    if (rawData.length > 0) {
+      newData = rawData.map(d => {
+        // 飞机向中心或向外移动的动态
+        let move = (Math.random() - 0.5) * (currentMaxRadius * 0.02); 
+        let newDist = d.distance + move;
+        if (newDist > currentMaxRadius) newDist = currentMaxRadius;
+        
+        return { ...d, distance: newDist, azimuth: (d.azimuth + (Math.random()-0.5)*2 + 360)%360 };
+      }).filter(d => d.distance > 5);
+    }
+    
+    // 根据当前范围补充新飞机
+    if (Math.random() > 0.3) {
+        const spawnCount = Math.max(1, Math.floor(currentMaxRadius / 200));
+        newData.push(...generateMockFlights(currentMaxRadius).slice(0, spawnCount));
+    }
+    
+    rawData = newData; 
+    applyFilter(currentAltFilter);
+  }, 300);
+}
+
+function startTimer() { if (timer) clearInterval(timer); timer = setInterval(loadData, 3000); }
+
+radarApi = createRadarChart(document.getElementById('chart'), { maxRadius: currentMaxRadius });
+
+radarApi.getInstance().on('click', params => {
+  if (params.componentType !== 'series' || params.seriesType !== 'effectScatter') return;
+  const rawIdx = rawData.findIndex(d => d.callsign === params.data.value[5] && d.azimuth === params.data.value[0]);
+  if (rawIdx === -1) return;
+  
+  selectedPlaneIdx = rawIdx; 
+  radarApi.setSelected(rawIdx);
+  
+  const v = params.value;
+  document.getElementById('emptyHint').style.display = 'none'; document.getElementById('detailPanel').style.display = 'block';
+  document.getElementById('d-call').innerText = v[5]; document.getElementById('d-country').innerText = v[6];
+  document.getElementById('d-alt').innerText = Math.round(v[2]) + ' m'; document.getElementById('d-vel').innerText = Math.round(v[3] * 3.6) + ' km/h';
+  document.getElementById('d-head').innerText = Math.round(v[4]) + '°'; document.getElementById('d-azi').innerText = Math.round(v[0]) + '°';
+  document.getElementById('d-dist').innerText = Math.round(v[1]) + ' km';
+});
+
+// 搜索功能
+document.getElementById('searchInput').addEventListener('input', (e) => {
+  const val = e.target.value.trim().toUpperCase();
+  if (!val) {
+    clearSelection();
+    return;
+  }
+  
+  // 在过滤后的数据中寻找
+  const foundIdx = filteredData.findIndex(d => d.callsign.toUpperCase().includes(val));
+  
+  if (foundIdx !== -1) {
+    const rawIdx = rawData.findIndex(d => d.callsign === filteredData[foundIdx].callsign);
+    if (rawIdx !== -1) {
+      selectedPlaneIdx = rawIdx;
+      radarApi.setSelected(rawIdx);
+      
+      const d = rawData[rawIdx];
+      document.getElementById('emptyHint').style.display = 'none'; document.getElementById('detailPanel').style.display = 'block';
+      document.getElementById('d-call').innerText = d.callsign; document.getElementById('d-country').innerText = d.country;
+      document.getElementById('d-alt').innerText = Math.round(d.altitude) + ' m'; document.getElementById('d-vel').innerText = Math.round(d.velocity * 3.6) + ' km/h';
+      document.getElementById('d-head').innerText = Math.round(d.heading) + '°'; document.getElementById('d-azi').innerText = Math.round(d.azimuth) + '°';
+      document.getElementById('d-dist').innerText = Math.round(d.distance) + ' km';
+    }
+  }
+});
+
+// 导出数据 (CSV)
+document.getElementById('exportBtn').addEventListener('click', () => {
+  if (filteredData.length === 0) return alert('当前无数据可导出');
+  
+  let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; // 加上 BOM 防中文乱码
+  csvContent += "Callsign,Country,Altitude(m),Velocity(m/s),Heading(deg),Azimuth(deg),Distance(km)\n";
+  
+  filteredData.forEach(row => {
+    csvContent += `${row.callsign},${row.country},${Math.round(row.altitude)},${Math.round(row.velocity)},${Math.round(row.heading)},${Math.round(row.azimuth)},${Math.round(row.distance)}\n`;
+  });
+  
+  const encodedUri = encodeURI(csvContent);
+  const link = document.createElement("a");
+  link.setAttribute("href", encodedUri);
+  link.setAttribute("download", `ATC_Data_${new Date().getTime()}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+});
+
+document.getElementById('altFilter').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  applyFilter(e.target.dataset.alt);
+});
+
+document.getElementById('centerSelect').addEventListener('change', e => { 
+    currentCenter = e.target.value; 
+    rawData = generateMockFlights(currentMaxRadius); 
+    applyFilter(currentAltFilter); 
+});
+
+// 切换范围（超大距离适配）
+document.getElementById('radiusSelect').addEventListener('change', e => { 
+  currentMaxRadius = Number(e.target.value);
+  radarApi.setMaxRadius(currentMaxRadius); 
+  rawData = generateMockFlights(currentMaxRadius); // 范围变了，重置数据以防太挤或太空
+  applyFilter(currentAltFilter);
+});
+
+document.getElementById('pauseBtn').addEventListener('click', e => {
+  paused = !paused;
+  const statusBox = document.getElementById('statusBox');
+  if (paused) { 
+    e.target.innerText = '恢复追踪'; statusBox.classList.add('paused'); document.getElementById('statusText').innerText = '已暂停'; 
+  } else { 
+    e.target.innerText = '暂停追踪'; statusBox.classList.remove('paused'); document.getElementById('statusText').innerText = '在线运行'; loadData(); 
+  }
+});
+
+rawData = generateMockFlights(currentMaxRadius); applyFilter('all'); startTimer();
+</script>
+</body>
+</html>
